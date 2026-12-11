@@ -3,11 +3,11 @@
 .vs/
 .idea/
 TestResults/
-artifacts/validation/
-artifacts/packages/
+artifacts/
 
 *.user
 *.log
 *.tmp
 *.temp
 *.cache
+.tools/

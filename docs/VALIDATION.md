@@ -1,71 +1,51 @@
-# Validation report - Projecta 0.1.0
+# Verification and validation
 
-## Executed
+Projecta 0.2.0 targets `net10.0` / C# 14. Use a .NET 10 SDK and the dependency versions declared in `Directory.Packages.props`. This guide describes repeatable checks; the presence of a script or CI workflow is not evidence of a passing run.
 
-- .NET SDK 10.0.302 / runtime 10.0.10 on Linux x64, installed from the supplied offline SDK archive.
-- Core, System.Text.Json bridge and main Projecta package compiled in Release with warnings as errors.
-- **110 passed / 0 failed** in `tests/Projecta.Tests`, including a 200-object JSON differential corpus, source traversal, limits, parser sync/async, cardinality, JSONata functions, DTO contracts, cached plans and parallel evaluation.
-- Baseline red reproduced indexer invocation, unrecognized enumerable/enum and stack overflow for a GUID. The new reader passes those cases. A separate red test reproduced `int.MinValue` padding width handling before the fix.
-- **12 passed / 0 failed** in the new Newtonsoft adapter smoke runner against the SDK-bundled Newtonsoft DLL, file version **13.0.3.27908**. The same delivered adapter/test source was compiled in an external validation harness. This does not prove restore/test of declared Newtonsoft 13.0.4.
-- Runnable end-to-end sample and synthetic microbenchmarks executed.
-- Three core NuGet packages generated and consumed successfully by a separate clean-cache console application using package references only.
-- Structural verification passed for all 14 project references, .NET 10 targets, centralized dependency versions and renamed production namespaces.
-- An EF restore against an empty offline feed failed with NU1101, confirming the required EF package is unavailable in the current sandbox. Native NuGet DNS and service-side package transport did not provide the required bytes.
+## Source integrity
 
-Fresh final build/test/package commands and artifact hashes are recorded in the accompanying validation files and distribution manifest.
+```sh
+python3 scripts/release_manifest.py --check
+```
 
-## Not executed / blocked
+This verifies the checked-in source inventory, SHA-256 file hashes, version and key metadata, 11 packable modules, project and solution references, license files and internal compatibility-test naming. Run `python3 scripts/release_manifest.py --write` after intentional source changes that will be included in a new distribution snapshot. This check is structural; it does **not** restore dependencies, compile C# or execute tests.
 
-- Exact Newtonsoft 13.0.4 NuGet restore/build/test.
-- EF Core 10.0.12 restore/build and the 9 provider/proxy integration cases.
-- Retained upstream NUnit suites and external JSONata/JSON-test-suite git-submodule corpora. Some upstream assertions describe intentionally changed defaults, and external corpus fixtures were missing from the supplied ZIP.
-- Windows/macOS CI runs, current dependency vulnerability audit, full conformance, production provider benchmarks, trimming/Native AOT, hard isolation or deployment validation.
-
-## How to reproduce
-
-With a stable .NET 10 SDK and normal package access:
+## Build and test
 
 ```sh
 ./scripts/verify.sh
-# PowerShell: ./scripts/verify.ps1
-dotnet pack Projecta.slnx -c Release --no-build -o artifacts/packages
+./scripts/pack.sh
 ```
 
-Core-only checks are `./scripts/verify.sh --core-only`; never report that subset as EF/Newtonsoft dependency validation. Verification executables use `dotnet run`; do not mistake a zero-test `dotnet test` invocation for their execution.
-
-## Verdict
-
-**Source deliverable with executed core evidence; full integration/production gate blocked.** The ZIP contains all implementation sources, tests and dependency declarations needed for the new standalone project. It is not a claim that every optional integration has compiled or that all security/performance risks are eliminated.
-
-## Post-distribution build repair (2026-10-09)
-
-A Windows `scripts/verify.ps1` build supplied by a consumer reported 8 compile
-errors: three CS0118 errors in `ObjectParsingTests.cs` where the `TestData`
-namespace was used like a type, and five CS0121 ambiguous overload calls in
-`Projecta.EntityFrameworkCore.Tests/Program.cs` using target-typed `new()`.
-
-Four test source files were updated: the three `ObjectParsingTests.cs` suites
-now use an explicit alias for `global::Projecta.TestData.TestData`, and all five
-EF Core calls now explicitly construct `ProjectionDefinition`. No production
-code, package versions or public API signatures were changed.
-
-**Validation for this repair:** static verification of the eight replacements,
-archive file integrity and manifest checks were executed. A fresh .NET 10
-build/test was **not executed** in the repair sandbox because the SDK was not
-available and direct SDK download DNS was blocked. Consumer Windows compilation
-and runtime test verification remain pending; the earlier evidence in this
-document applies to the previous source snapshot only.
-
-Verify on a machine with the .NET 10 SDK:
+On Windows or any PowerShell host:
 
 ```powershell
 ./scripts/verify.ps1
-dotnet test tests/Projecta.Upstream.Tests/Projecta.Upstream.Tests.csproj -c Release
-dotnet test tests/Projecta.SystemTextJson.Tests/Projecta.SystemTextJson.Tests.csproj -c Release
-dotnet test tests/Projecta.NewtonsoftJson.Tests/Projecta.NewtonsoftJson.Tests.csproj -c Release
+./scripts/pack.ps1
 ```
 
-Note: `verify.ps1` compiles the NUnit suites but does not execute them; the
-explicit `dotnet test` commands above cover them. Upstream assertion changes
-may require independent evaluation rather than modifying production behavior
-to match older assumptions.
+The verification scripts compile the solution, run executable regression/semantic/generator/provider suites and invoke the NUnit test projects. Full verification includes the optional Newtonsoft.Json and EF Core integrations; the `--core-only` (or `-CoreOnly`) profile verifies only the defined package-free subset. Reusing `--no-restore` requires a previously successful restore and does not validate dependency availability.
+
+The suite families cover expression and mapping regressions, maintained semantic fixtures, adversarial inputs, source generation, JSON DOM adapters, EF Core tracked/proxy behavior, relational SQLite behavior and package consumers. Test counts and results must be taken from the current execution output, not from historical local runs.
+
+## Consumer smoke test
+
+After packaging into `artifacts/packages`, validate restoration and usage from the local feed:
+
+```sh
+dotnet restore tests/PackageConsumer/Consumer.csproj --configfile tests/PackageConsumer/NuGet.Config --packages artifacts/consumer-cache --force
+dotnet run --project tests/PackageConsumer/Consumer.csproj -c Release --no-restore
+```
+
+CI is configured to run the full workflow on Linux, Windows and macOS and retain validation/package artifacts. Confirm the actual workflow result for the revision being released; configuration alone does not establish portability.
+
+## Evidence and qualification boundaries
+
+- **Source check:** proves that files match the recorded source snapshot, not that binaries were built.
+- **Build and tests:** prove behavior only for the executed environment, dependency graph and exercised scenarios.
+- **Security:** run vulnerability/dependency checks separately; do not equate input-exposure allowlists with authorization or trusted-host-function execution with a sandbox.
+- **Provider integration:** validate generated SQL and database behavior on every supported provider, not only in-memory or SQLite profiles.
+- **Performance:** follow [benchmark instructions](PERFORMANCE.md); report platform, runtime, dataset, repetitions, raw measurements and allocations when making quantified claims.
+- **Unqualified by these scripts:** full JSONata language equivalence, arbitrary database SQL translation, Native AOT/trimming, production latency/capacity and production operational safety.
+
+A release approval must rely on execution evidence for the precise source revision, runtime and dependency versions.
